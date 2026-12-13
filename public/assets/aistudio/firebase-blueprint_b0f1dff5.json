@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Learner account synced via Gmail authentication, tracking progress, study time, and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "studySeconds": { "type": "integer" },
+        "completedLessons": { "type": "array" },
+        "solvedLabs": { "type": "array" },
+        "attemptedCount": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "studySeconds",
+        "completedLessons",
+        "solvedLabs",
+        "attemptedCount",
+        "correctCount",
+        "lastActiveAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TestAttempt": {
+      "title": "TestAttempt",
+      "description": "Immutable per-question test attempt record preventing students from changing wrong answers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackId": { "type": "string", "enum": ["html", "css", "javascript", "dom", "react", "backend"] },
+        "selectedIndex": { "type": "integer" },
+        "isCorrect": { "type": "boolean" },
+        "answeredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "questionId", "trackId", "selectedIndex", "isCorrect", "answeredAt"]
+    },
+    "CurriculumUpdate": {
+      "title": "CurriculumUpdate",
+      "description": "Admin-published supplemental lesson or curriculum update locked against non-admin writes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackId": { "type": "string", "enum": ["html", "css", "javascript", "dom", "react", "backend"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "codeExample": { "type": "string", "maxLength": 4000 },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trackId", "title", "summary", "codeExample", "authorUid", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit admin grant entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated learner profile and progress metrics (owner or admin read only)."
+    },
+    "/users/{userId}/testAttempts/{questionId}": {
+      "schema": { "$ref": "#/entities/TestAttempt" },
+      "description": "Locked single-attempt answer records per question."
+    },
+    "/curriculumUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/CurriculumUpdate" },
+      "description": "Admin-only published updates and supplementary topics."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role grants."
+    }
+  }
+}

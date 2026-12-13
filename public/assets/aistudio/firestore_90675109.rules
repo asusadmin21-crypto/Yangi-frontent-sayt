@@ -1,0 +1,217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'asusadmin21@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'role',
+          'studySeconds',
+          'completedLessons',
+          'solvedLabs',
+          'attemptedCount',
+          'correctCount',
+          'lastActiveAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'role',
+          'studySeconds',
+          'completedLessons',
+          'solvedLabs',
+          'attemptedCount',
+          'correctCount',
+          'lastActiveAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.role in ['student', 'admin']
+        && data.studySeconds is int && data.studySeconds >= 0 && data.studySeconds <= 100000000
+        && isValidStringList(data.completedLessons, 100)
+        && isValidStringList(data.solvedLabs, 50)
+        && data.attemptedCount is int && data.attemptedCount >= 0 && data.attemptedCount <= 500
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 500
+        && data.lastActiveAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTestAttempt(data) {
+      return data.keys().hasAll(['uid', 'questionId', 'trackId', 'selectedIndex', 'isCorrect', 'answeredAt'])
+        && data.keys().hasOnly(['uid', 'questionId', 'trackId', 'selectedIndex', 'isCorrect', 'answeredAt'])
+        && isValidId(data.uid)
+        && isValidId(data.questionId)
+        && data.trackId in ['html', 'css', 'javascript', 'dom', 'react', 'backend']
+        && data.selectedIndex is int && data.selectedIndex >= 0 && data.selectedIndex <= 3
+        && data.isCorrect is bool
+        && data.answeredAt is timestamp;
+    }
+
+    function isValidCurriculumUpdate(data) {
+      return data.keys().hasAll(['id', 'trackId', 'title', 'summary', 'codeExample', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'trackId', 'title', 'summary', 'codeExample', 'authorUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.trackId in ['html', 'css', 'javascript', 'dom', 'react', 'backend']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 2000
+        && data.codeExample is string && data.codeExample.size() <= 4000
+        && isValidId(data.authorUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (incoming().role == 'student' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastActiveAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'studySeconds',
+              'completedLessons',
+              'solvedLabs',
+              'attemptedCount',
+              'correctCount',
+              'lastActiveAt',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /testAttempts/{questionId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(questionId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidTestAttempt(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().questionId == questionId
+          && incoming().answeredAt == request.time;
+
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(questionId);
+      }
+    }
+
+    match /curriculumUpdates/{updateId} {
+      allow get, list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(updateId)
+        && isValidCurriculumUpdate(incoming())
+        && incoming().id == updateId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(updateId)
+        && isValidCurriculumUpdate(incoming())
+        && incoming().id == updateId
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(updateId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminUid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+  }
+}
